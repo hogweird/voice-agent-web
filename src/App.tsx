@@ -1,28 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import { openMic, rmsDb, type Mic } from './audio/mic.ts'
+import { openMic, type Mic } from './audio/mic.ts'
+import { startVad, type VadHandle } from './audio/vad.ts'
 
 export default function App() {
   const [on, setOn] = useState(false)
   const [db, setDb] = useState(-100)
+  const [speaking, setSpeaking] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const mic = useRef<Mic | null>(null)
+  const vad = useRef<VadHandle | null>(null)
 
   useEffect(() => {
     if (!on) return
-    let raf = 0
     let cancelled = false
 
     openMic()
       .then((m) => {
         if (cancelled) return m.stop()
         mic.current = m
-        const buf = new Float32Array(m.analyser.fftSize)
-        const loop = () => {
-          m.analyser.getFloatTimeDomainData(buf)
-          setDb(rmsDb(buf))
-          raf = requestAnimationFrame(loop)
-        }
-        loop()
+        vad.current = startVad(m.analyser, setSpeaking, setDb)
       })
       .catch((e) => {
         setErr(String(e))
@@ -31,7 +27,8 @@ export default function App() {
 
     return () => {
       cancelled = true
-      cancelAnimationFrame(raf)
+      vad.current?.stop()
+      vad.current = null
       mic.current?.stop()
       mic.current = null
     }
@@ -46,9 +43,11 @@ export default function App() {
       <button onClick={() => setOn(!on)}>{on ? 'stop' : 'start'}</button>
       {err && <p className="err">{err}</p>}
       <div className="meter">
-        <div className="meter-bar" style={{ width: `${pct}%` }} />
+        <div className={speaking ? 'meter-bar hot' : 'meter-bar'} style={{ width: `${pct}%` }} />
       </div>
-      <code>{db.toFixed(1)} dB</code>
+      <code>
+        {db.toFixed(1)} dB {speaking && '· speech'}
+      </code>
     </main>
   )
 }

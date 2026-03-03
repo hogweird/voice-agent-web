@@ -24,6 +24,10 @@ button {
 
 .meter-bar {
   height: 100%;
+  background: #555;
+}
+
+.meter-bar.hot {
   background: #5a5;
 }
 
