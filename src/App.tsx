@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { openMic, type Mic } from './audio/mic.ts'
 import { startVad, type VadHandle } from './audio/vad.ts'
+import { recognitionSupported, startRecognition, type RecognitionHandle } from './speech/recognition.ts'
 
 export default function App() {
   const [on, setOn] = useState(false)
   const [db, setDb] = useState(-100)
   const [speaking, setSpeaking] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [interim, setInterim] = useState('')
+  const [finals, setFinals] = useState<string[]>([])
   const mic = useRef<Mic | null>(null)
   const vad = useRef<VadHandle | null>(null)
+  const rec = useRef<RecognitionHandle | null>(null)
 
   useEffect(() => {
     if (!on) return
@@ -19,6 +23,15 @@ export default function App() {
         if (cancelled) return m.stop()
         mic.current = m
         vad.current = startVad(m.analyser, setSpeaking, setDb)
+        if (recognitionSupported()) {
+          rec.current = startRecognition('en-US', {
+            onInterim: setInterim,
+            onFinal: (t) => setFinals((f) => [...f, t]),
+            onError: setErr,
+          })
+        } else {
+          setErr('no SpeechRecognition in this browser (try chrome)')
+        }
       })
       .catch((e) => {
         setErr(String(e))
@@ -29,6 +42,8 @@ export default function App() {
       cancelled = true
       vad.current?.stop()
       vad.current = null
+      rec.current?.stop()
+      rec.current = null
       mic.current?.stop()
       mic.current = null
     }
@@ -48,6 +63,12 @@ export default function App() {
       <code>
         {db.toFixed(1)} dB {speaking && '· speech'}
       </code>
+      <ul>
+        {finals.map((f, i) => (
+          <li key={i}>{f}</li>
+        ))}
+        {interim && <li className="interim">{interim}</li>}
+      </ul>
     </main>
   )
 }

@@ -34,3 +34,8 @@ button {
 .err {
   color: #e66;
 }
+
+.interim {
+  color: #888;
+  font-style: italic;
+}
