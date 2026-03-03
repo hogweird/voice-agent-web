@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { openMic, type Mic } from './audio/mic.ts'
 import { startVad, type VadHandle } from './audio/vad.ts'
 import { recognitionSupported, startRecognition, type RecognitionHandle } from './speech/recognition.ts'
+import { Log, type Msg } from './components/Log.tsx'
+
+let nextId = 0
+const uid = () => `${Date.now().toString(36)}-${nextId++}`
 
 export default function App() {
   const [on, setOn] = useState(false)
@@ -9,7 +13,7 @@ export default function App() {
   const [speaking, setSpeaking] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [interim, setInterim] = useState('')
-  const [finals, setFinals] = useState<string[]>([])
+  const [messages, setMessages] = useState<Msg[]>([])
   const mic = useRef<Mic | null>(null)
   const vad = useRef<VadHandle | null>(null)
   const rec = useRef<RecognitionHandle | null>(null)
@@ -26,7 +30,10 @@ export default function App() {
         if (recognitionSupported()) {
           rec.current = startRecognition('en-US', {
             onInterim: setInterim,
-            onFinal: (t) => setFinals((f) => [...f, t]),
+            onFinal: (t) => {
+              setInterim('')
+              setMessages((ms) => [...ms, { id: uid(), role: 'user', text: t }])
+            },
             onError: setErr,
           })
         } else {
@@ -63,12 +70,7 @@ export default function App() {
       <code>
         {db.toFixed(1)} dB {speaking && '· speech'}
       </code>
-      <ul>
-        {finals.map((f, i) => (
-          <li key={i}>{f}</li>
-        ))}
-        {interim && <li className="interim">{interim}</li>}
-      </ul>
+      <Log messages={messages} interim={interim} />
     </main>
   )
 }
