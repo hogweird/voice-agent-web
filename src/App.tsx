@@ -3,6 +3,7 @@ import { openMic, type Mic } from './audio/mic.ts'
 import { startVad, type VadHandle } from './audio/vad.ts'
 import { recognitionSupported, startRecognition, type RecognitionHandle } from './speech/recognition.ts'
 import { Log, type Msg } from './components/Log.tsx'
+import { connect, type AgentSocket, type ConnState, type ServerMsg } from './lib/socket.ts'
 
 let nextId = 0
 const uid = () => `${Date.now().toString(36)}-${nextId++}`
@@ -14,9 +15,37 @@ export default function App() {
   const [err, setErr] = useState<string | null>(null)
   const [interim, setInterim] = useState('')
   const [messages, setMessages] = useState<Msg[]>([])
+  const [conn, setConn] = useState<ConnState>('connecting')
   const mic = useRef<Mic | null>(null)
   const vad = useRef<VadHandle | null>(null)
   const rec = useRef<RecognitionHandle | null>(null)
+  const sock = useRef<AgentSocket | null>(null)
+
+  useEffect(() => {
+    const onMessage = (m: ServerMsg) => {
+      switch (m.type) {
+        case 'start':
+          setMessages((ms) => [...ms, { id: 'a-' + m.id, role: 'assistant', text: '' }])
+          break
+        case 'delta':
+          setMessages((ms) => ms.map((x) => (x.id === 'a-' + m.id ? { ...x, text: x.text + m.text } : x)))
+          break
+        case 'done':
+          break
+        case 'error':
+          setErr(m.message)
+          break
+      }
+    }
+    sock.current = connect(onMessage, setConn)
+    return () => sock.current?.close()
+  }, [])
+
+  const say = (text: string) => {
+    const id = uid()
+    setMessages((ms) => [...ms, { id, role: 'user', text }])
+    sock.current?.send({ type: 'user', id, text })
+  }
 
   useEffect(() => {
     if (!on) return
@@ -32,7 +61,7 @@ export default function App() {
             onInterim: setInterim,
             onFinal: (t) => {
               setInterim('')
-              setMessages((ms) => [...ms, { id: uid(), role: 'user', text: t }])
+              say(t)
             },
             onError: setErr,
           })
@@ -61,7 +90,9 @@ export default function App() {
 
   return (
     <main>
-      <h1>voice agent</h1>
+      <h1>
+        voice agent <small className={`conn ${conn}`}>{conn}</small>
+      </h1>
       <button onClick={() => setOn(!on)}>{on ? 'stop' : 'start'}</button>
       {err && <p className="err">{err}</p>}
       <div className="meter">

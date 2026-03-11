@@ -65,3 +65,13 @@ button {
   color: #888;
   font-style: italic;
 }
+
+.conn {
+  font-size: 12px;
+  font-weight: normal;
+  color: #c84;
+}
+
+.conn.open {
+  color: #5a5;
+}
