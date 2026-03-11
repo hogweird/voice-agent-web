@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
-      '/ws': 'http://localhost:8787',
+      '/ws': { target: 'ws://localhost:8787', ws: true },
     },
   },
 })
