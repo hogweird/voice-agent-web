@@ -4,6 +4,8 @@ import { startVad, type VadHandle } from './audio/vad.ts'
 import { recognitionSupported, startRecognition, type RecognitionHandle } from './speech/recognition.ts'
 import { Log, type Msg } from './components/Log.tsx'
 import { connect, type AgentSocket, type ConnState, type ServerMsg } from './lib/socket.ts'
+import { createSentenceSplitter, type SentenceSplitter } from './lib/sentences.ts'
+import { createSpeaker, type Speaker } from './speech/tts.ts'
 
 let nextId = 0
 const uid = () => `${Date.now().toString(36)}-${nextId++}`
@@ -16,21 +18,34 @@ export default function App() {
   const [interim, setInterim] = useState('')
   const [messages, setMessages] = useState<Msg[]>([])
   const [conn, setConn] = useState<ConnState>('connecting')
+  const [talking, setTalking] = useState(false)
   const mic = useRef<Mic | null>(null)
   const vad = useRef<VadHandle | null>(null)
   const rec = useRef<RecognitionHandle | null>(null)
   const sock = useRef<AgentSocket | null>(null)
+  const speaker = useRef<Speaker | null>(null)
+  const splitter = useRef<SentenceSplitter | null>(null)
 
   useEffect(() => {
+    speaker.current = createSpeaker({
+      onStart: () => setTalking(true),
+      onIdle: () => setTalking(false),
+    })
+    const speak = (sentences: string[]) => sentences.forEach((s) => speaker.current?.enqueue(s))
+
     const onMessage = (m: ServerMsg) => {
       switch (m.type) {
         case 'start':
+          splitter.current = createSentenceSplitter()
           setMessages((ms) => [...ms, { id: 'a-' + m.id, role: 'assistant', text: '' }])
           break
         case 'delta':
           setMessages((ms) => ms.map((x) => (x.id === 'a-' + m.id ? { ...x, text: x.text + m.text } : x)))
+          if (splitter.current) speak(splitter.current.push(m.text))
           break
         case 'done':
+          if (splitter.current) speak(splitter.current.flush())
+          splitter.current = null
           break
         case 'error':
           setErr(m.message)
@@ -38,7 +53,10 @@ export default function App() {
       }
     }
     sock.current = connect(onMessage, setConn)
-    return () => sock.current?.close()
+    return () => {
+      sock.current?.close()
+      speaker.current?.stop()
+    }
   }, [])
 
   const say = (text: string) => {
@@ -99,7 +117,7 @@ export default function App() {
         <div className={speaking ? 'meter-bar hot' : 'meter-bar'} style={{ width: `${pct}%` }} />
       </div>
       <code>
-        {db.toFixed(1)} dB {speaking && '· speech'}
+        {db.toFixed(1)} dB {speaking && '· speech'} {talking && '· talking'}
       </code>
       <Log messages={messages} interim={interim} />
     </main>
