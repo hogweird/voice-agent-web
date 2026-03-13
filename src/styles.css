@@ -75,3 +75,8 @@ button {
 .conn.open {
   color: #5a5;
 }
+
+.cut {
+  color: #a66;
+  font-size: 12px;
+}

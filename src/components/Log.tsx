@@ -4,6 +4,7 @@ export interface Msg {
   id: string
   role: 'user' | 'assistant'
   text: string
+  interrupted?: boolean
 }
 
 export function Log({ messages, interim }: { messages: Msg[]; interim: string }) {
@@ -18,7 +19,10 @@ export function Log({ messages, interim }: { messages: Msg[]; interim: string })
       {messages.map((m) => (
         <div key={m.id} className={`msg ${m.role}`}>
           <span className="who">{m.role === 'user' ? 'you' : 'bot'}</span>
-          <span className="text">{m.text}</span>
+          <span className="text">
+            {m.text}
+            {m.interrupted && <em className="cut"> [cut off]</em>}
+          </span>
         </div>
       ))}
       {interim && (

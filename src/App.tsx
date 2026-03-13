@@ -25,27 +25,39 @@ export default function App() {
   const sock = useRef<AgentSocket | null>(null)
   const speaker = useRef<Speaker | null>(null)
   const splitter = useRef<SentenceSplitter | null>(null)
+  // the reply currently being streamed and/or spoken. null = nothing to interrupt
+  const reply = useRef<{ id: string; streaming: boolean } | null>(null)
 
   useEffect(() => {
     speaker.current = createSpeaker({
       onStart: () => setTalking(true),
-      onIdle: () => setTalking(false),
+      onIdle: () => {
+        setTalking(false)
+        if (reply.current && !reply.current.streaming) reply.current = null
+      },
     })
     const speak = (sentences: string[]) => sentences.forEach((s) => speaker.current?.enqueue(s))
 
     const onMessage = (m: ServerMsg) => {
       switch (m.type) {
         case 'start':
+          reply.current = { id: m.id, streaming: true }
           splitter.current = createSentenceSplitter()
+          speaker.current?.reset()
           setMessages((ms) => [...ms, { id: 'a-' + m.id, role: 'assistant', text: '' }])
           break
         case 'delta':
+          // stale deltas after a barge-in, server hasn't noticed yet
+          if (reply.current?.id !== m.id) break
           setMessages((ms) => ms.map((x) => (x.id === 'a-' + m.id ? { ...x, text: x.text + m.text } : x)))
           if (splitter.current) speak(splitter.current.push(m.text))
           break
         case 'done':
+          if (reply.current?.id !== m.id) break
           if (splitter.current) speak(splitter.current.flush())
           splitter.current = null
+          reply.current.streaming = false
+          if (!speaker.current?.busy) reply.current = null
           break
         case 'error':
           setErr(m.message)
@@ -59,7 +71,20 @@ export default function App() {
     }
   }, [])
 
+  const bargeIn = () => {
+    const r = reply.current
+    if (!r) return
+    reply.current = null
+    splitter.current = null
+    const heard = speaker.current?.spoken() ?? ''
+    speaker.current?.stop()
+    console.log('[barge-in]', r.id, JSON.stringify(heard))
+    sock.current?.send({ type: 'cancel', id: r.id, heard })
+    setMessages((ms) => ms.map((x) => (x.id === 'a-' + r.id ? { ...x, interrupted: true } : x)))
+  }
+
   const say = (text: string) => {
+    bargeIn()
     const id = uid()
     setMessages((ms) => [...ms, { id, role: 'user', text }])
     sock.current?.send({ type: 'user', id, text })
@@ -73,7 +98,14 @@ export default function App() {
       .then((m) => {
         if (cancelled) return m.stop()
         mic.current = m
-        vad.current = startVad(m.analyser, setSpeaking, setDb)
+        vad.current = startVad(
+          m.analyser,
+          (s) => {
+            setSpeaking(s)
+            if (s) bargeIn()
+          },
+          setDb,
+        )
         if (recognitionSupported()) {
           rec.current = startRecognition('en-US', {
             onInterim: setInterim,

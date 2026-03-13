@@ -4,7 +4,9 @@ export type ServerMsg =
   | { type: 'done'; id: string }
   | { type: 'error'; id?: string; message: string }
 
-export type ClientMsg = { type: 'user'; id: string; text: string }
+export type ClientMsg =
+  | { type: 'user'; id: string; text: string }
+  | { type: 'cancel'; id: string; heard: string }
 
 export type ConnState = 'connecting' | 'open' | 'closed'
 
