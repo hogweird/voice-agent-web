@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "server": "node --watch server/index.ts",
+    "server": "node --env-file-if-exists=.env --watch server/index.ts",
     "poke": "node scripts/poke.ts",
     "typecheck": "tsc -p . && tsc -p server"
   },
