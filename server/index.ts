@@ -1,73 +1,117 @@
-import { WebSocketServer } from 'ws'
+import { WebSocketServer, type WebSocket } from 'ws'
+import { providerFromEnv } from './providers/index.ts'
+import type { ChatMessage } from './providers/types.ts'
 
 const PORT = Number(process.env.PORT ?? 8787)
+const HOST = process.env.HOST ?? '127.0.0.1'
+const MAX_HISTORY = 20
+const SYSTEM_PROMPT =
+    process.env.LLM_SYSTEM_PROMPT ??
+    'You are a voice assistant. Your replies are read out loud by a speech synthesizer, so answer in ' +
+        'one to three short sentences of plain spoken English. No markdown, no lists, no emoji.'
 
-// placeholder until there's an actual model behind this
-const CANNED = [
-    'Hello. I am a very small robot and I know exactly four sentences.',
-    'That is a great question. I have no idea.',
-    'Sure, anything you say. I am not really listening, I just wait for you to stop.',
-    'Interesting. Tell me more, I have a lot of time and nothing else to do.',
-]
+type ClientMsg =
+    | { type: 'user'; id: string; text: string }
+    | { type: 'cancel'; id: string; heard?: string }
+    | { type: 'reset' }
 
-type Turn = { id: string; timer?: ReturnType<typeof setTimeout> }
+// history entries remember which turn they belong to, so a late cancel can find its reply
+type Entry = ChatMessage & { id?: string }
 
-const wss = new WebSocketServer({ port: PORT })
+interface Turn {
+    id: string
+    ctrl: AbortController
+    entry: Entry
+    heard?: string
+}
 
-wss.on('connection', (ws) => {
-    let n = 0
+const provider = providerFromEnv()
+const wss = new WebSocketServer({ host: HOST, port: PORT, path: '/ws' })
+
+function send(ws: WebSocket, msg: object) {
+    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg))
+}
+
+// TODO: not sure the marker helps or just makes a real model apologise a lot. try it
+const interrupted = (heard: string) => (heard ? `${heard} [interrupted]` : '[interrupted before saying anything]')
+
+wss.on('connection', (ws, req) => {
+    const history: Entry[] = []
     let current: Turn | null = null
-    console.log('client connected')
+    console.log('connected', req.socket.remoteAddress)
+    send(ws, { type: 'hello', provider: provider.name, model: provider.model })
 
-    const stop = () => {
-        if (!current) return
-        clearTimeout(current.timer)
-        current = null
+    async function respond(turn: Turn) {
+        const messages: ChatMessage[] = [
+            { role: 'system', content: SYSTEM_PROMPT },
+            ...history
+                .filter((e) => e.content)
+                .slice(-MAX_HISTORY)
+                .map(({ role, content }) => ({ role, content })),
+        ]
+        let text = ''
+        send(ws, { type: 'start', id: turn.id })
+        try {
+            for await (const chunk of provider.stream(messages, turn.ctrl.signal)) {
+                if (turn.ctrl.signal.aborted) break
+                text += chunk
+                send(ws, { type: 'delta', id: turn.id, text: chunk })
+            }
+        } catch (err) {
+            if (!turn.ctrl.signal.aborted) {
+                console.error('provider error:', err)
+                send(ws, { type: 'error', id: turn.id, message: err instanceof Error ? err.message : String(err) })
+            }
+        }
+        turn.entry.content = turn.heard !== undefined ? interrupted(turn.heard) : text
+        send(ws, { type: 'done', id: turn.id, interrupted: turn.ctrl.signal.aborted })
     }
 
     ws.on('message', (raw) => {
-        let msg
+        let msg: ClientMsg
         try {
             msg = JSON.parse(String(raw))
         } catch {
-            return
+            return send(ws, { type: 'error', message: 'bad json' })
         }
 
-        if (msg.type === 'cancel') {
-            if (current?.id === msg.id) {
-                console.log('cancel', msg.id, 'heard:', msg.heard)
-                stop()
-                ws.send(JSON.stringify({ type: 'done', id: msg.id, interrupted: true }))
+        switch (msg.type) {
+            case 'user': {
+                current?.ctrl.abort()
+                // the assistant entry goes in right away so the order stays right even if the
+                // next question shows up before this reply is finished
+                const entry: Entry = { role: 'assistant', content: '', id: msg.id }
+                history.push({ role: 'user', content: msg.text, id: msg.id }, entry)
+                const turn: Turn = { id: msg.id, ctrl: new AbortController(), entry }
+                current = turn
+                void respond(turn).finally(() => {
+                    if (current === turn) current = null
+                })
+                break
             }
-            // TODO keep msg.heard once there's a history to keep it in
-            return
-        }
-        if (msg.type !== 'user') return
-
-        // new question while still answering the old one
-        stop()
-
-        const turn: Turn = { id: msg.id }
-        current = turn
-        const words = CANNED[n++ % CANNED.length].split(' ')
-        let i = 0
-        ws.send(JSON.stringify({ type: 'start', id: turn.id }))
-        const tick = () => {
-            if (i >= words.length) {
-                ws.send(JSON.stringify({ type: 'done', id: turn.id }))
-                if (current === turn) current = null
-                return
+            case 'cancel': {
+                if (current?.id === msg.id) {
+                    current.heard = msg.heard ?? ''
+                    current.ctrl.abort()
+                    break
+                }
+                // generation usually finishes way before the speech does, so the reply is already
+                // in history. trim it to what was actually heard
+                const entry = history.findLast((e) => e.role === 'assistant' && e.id === msg.id)
+                if (entry) entry.content = interrupted(msg.heard ?? '')
+                break
             }
-            ws.send(JSON.stringify({ type: 'delta', id: turn.id, text: (i ? ' ' : '') + words[i++] }))
-            turn.timer = setTimeout(tick, 60)
+            case 'reset':
+                current?.ctrl.abort()
+                history.length = 0
+                break
         }
-        turn.timer = setTimeout(tick, 300)
     })
 
     ws.on('close', () => {
-        stop()
-        console.log('client gone')
+        current?.ctrl.abort()
+        console.log('disconnected')
     })
 })
 
-console.log(`ws listening on :${PORT}`)
+console.log(`ws on ${HOST}:${PORT}/ws, provider ${provider.name} (${provider.model})`)

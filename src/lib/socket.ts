@@ -1,7 +1,8 @@
 export type ServerMsg =
+  | { type: 'hello'; provider: string; model: string }
   | { type: 'start'; id: string }
   | { type: 'delta'; id: string; text: string }
-  | { type: 'done'; id: string }
+  | { type: 'done'; id: string; interrupted?: boolean }
   | { type: 'error'; id?: string; message: string }
 
 export type ClientMsg =

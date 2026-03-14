@@ -80,3 +80,9 @@ button {
   color: #a66;
   font-size: 12px;
 }
+
+.model {
+  font-size: 12px;
+  font-weight: normal;
+  color: #777;
+}

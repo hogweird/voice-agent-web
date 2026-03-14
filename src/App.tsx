@@ -19,6 +19,7 @@ export default function App() {
   const [messages, setMessages] = useState<Msg[]>([])
   const [conn, setConn] = useState<ConnState>('connecting')
   const [talking, setTalking] = useState(false)
+  const [model, setModel] = useState('')
   const mic = useRef<Mic | null>(null)
   const vad = useRef<VadHandle | null>(null)
   const rec = useRef<RecognitionHandle | null>(null)
@@ -40,6 +41,9 @@ export default function App() {
 
     const onMessage = (m: ServerMsg) => {
       switch (m.type) {
+        case 'hello':
+          setModel(`${m.provider} / ${m.model}`)
+          break
         case 'start':
           reply.current = { id: m.id, streaming: true }
           splitter.current = createSentenceSplitter()
@@ -141,7 +145,7 @@ export default function App() {
   return (
     <main>
       <h1>
-        voice agent <small className={`conn ${conn}`}>{conn}</small>
+        voice agent <small className={`conn ${conn}`}>{conn}</small> <small className="model">{model}</small>
       </h1>
       <button onClick={() => setOn(!on)}>{on ? 'stop' : 'start'}</button>
       {err && <p className="err">{err}</p>}
