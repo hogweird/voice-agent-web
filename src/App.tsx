@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { openMic, type Mic } from './audio/mic.ts'
-import { startVad, type VadHandle } from './audio/vad.ts'
+import { startVad, type VadFrame, type VadHandle } from './audio/vad.ts'
 import { recognitionSupported, startRecognition, type RecognitionHandle } from './speech/recognition.ts'
 import { Transcript, type Msg } from './components/Transcript.tsx'
 import { Metrics } from './components/Metrics.tsx'
+import { LevelMeter } from './components/LevelMeter.tsx'
 import { turnStats, type TurnStats, type TurnTiming } from './lib/metrics.ts'
 import { connect, type AgentSocket, type ConnState, type ServerMsg } from './lib/socket.ts'
 import { createSentenceSplitter, type SentenceSplitter } from './lib/sentences.ts'
@@ -14,7 +15,7 @@ const uid = () => `${Date.now().toString(36)}-${nextId++}`
 
 export default function App() {
   const [on, setOn] = useState(false)
-  const [db, setDb] = useState(-100)
+  const [frame, setFrame] = useState<VadFrame | null>(null)
   const [speaking, setSpeaking] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [interim, setInterim] = useState('')
@@ -129,12 +130,12 @@ export default function App() {
         mic.current = m
         vad.current = startVad(
           m.analyser,
-          (s) => {
-            setSpeaking(s)
-            if (s) bargeIn()
-            else lastSpeechEnd.current = performance.now()
+          (e) => {
+            setSpeaking(e.type === 'start')
+            if (e.type === 'start') bargeIn()
+            else lastSpeechEnd.current = e.at
           },
-          setDb,
+          setFrame,
         )
         if (recognitionSupported()) {
           rec.current = startRecognition('en-US', {
@@ -162,11 +163,9 @@ export default function App() {
       rec.current = null
       mic.current?.stop()
       mic.current = null
+      setFrame(null)
     }
   }, [on])
-
-  // -80dB .. 0dB -> 0..100%
-  const pct = Math.max(0, Math.min(100, ((db + 80) / 80) * 100))
 
   return (
     <main>
@@ -175,12 +174,11 @@ export default function App() {
       </h1>
       <button onClick={() => setOn(!on)}>{on ? 'stop' : 'start'}</button>
       {err && <p className="err">{err}</p>}
-      <div className="meter">
-        <div className={speaking ? 'meter-bar hot' : 'meter-bar'} style={{ width: `${pct}%` }} />
+      <LevelMeter frame={frame} />
+      <div className="flags">
+        {speaking && <span>you</span>}
+        {talking && <span>bot</span>}
       </div>
-      <code>
-        {db.toFixed(1)} dB {speaking && '· speech'} {talking && '· talking'}
-      </code>
       <Metrics turns={turns} />
       <Transcript messages={messages} interim={interim} />
     </main>

@@ -1,34 +1,100 @@
 import { rmsDb } from './mic.ts'
 
-const THRESHOLD_DB = -45
+export interface VadOptions {
+  marginDb: number // how far above the noise floor counts as speech
+  minDb: number // never call anything quieter than this speech, however quiet the room is
+  attackMs: number // continuous energy needed before it's speech. kills clicks and keyboard
+  releaseMs: number // hangover: words have gaps, stay "speaking" this long after energy drops
+  calibrateMs: number // learn the floor for a bit before reporting anything
+}
+
+export const defaultVadOptions: VadOptions = {
+  marginDb: 12,
+  minDb: -60,
+  attackMs: 90,
+  releaseMs: 500,
+  calibrateMs: 600,
+}
+
+export interface VadEvent {
+  type: 'start' | 'end'
+  at: number // performance.now() of the actual edge, attack/hangover already subtracted
+}
+
+export interface VadFrame {
+  db: number
+  floor: number
+  threshold: number
+  speaking: boolean
+}
 
 export interface VadHandle {
   stop(): void
 }
 
-// v0: anything louder than THRESHOLD_DB is speech. good enough to see if this goes anywhere
 export function startVad(
   analyser: AnalyserNode,
-  onChange: (speaking: boolean) => void,
-  onLevel?: (db: number) => void,
+  onEvent: (e: VadEvent) => void,
+  onFrame?: (f: VadFrame) => void,
+  opts: Partial<VadOptions> = {},
 ): VadHandle {
+  const o = { ...defaultVadOptions, ...opts }
   const buf = new Float32Array(analyser.fftSize)
+  const t0 = performance.now()
+  let last = t0
+  let floor = 0
+  let calibFrames = 0
   let speaking = false
+  let above = 0 // ms of continuous energy over the threshold
+  let below = 0 // ms under it
   let raf = 0
 
   const loop = () => {
+    raf = requestAnimationFrame(loop)
+    const now = performance.now()
+    const dt = now - last
+    last = now
+
     analyser.getFloatTimeDomainData(buf)
     const db = rmsDb(buf)
-    const now = db > THRESHOLD_DB
-    if (now !== speaking) {
-      speaking = now
-      console.log('vad', speaking, db.toFixed(1))
-      onChange(speaking)
+
+    if (now - t0 < o.calibrateMs) {
+      // plain mean of the first bit. assumes nobody talks in the first half second, which, fine
+      floor += (db - floor) / ++calibFrames
+      return
     }
-    onLevel?.(db)
-    raf = requestAnimationFrame(loop)
+
+    // zero-crossing rate was supposed to tell my fan apart from voices. it can't
+    // const zcr = zeroCrossings(buf) / buf.length
+    // const voiced = zcr < 0.25
+
+    const threshold = Math.max(o.minDb, floor + o.marginDb)
+    if (db > threshold) {
+      above += dt
+      below = 0
+    } else {
+      below += dt
+      above = 0
+    }
+
+    if (!speaking && above >= o.attackMs) {
+      speaking = true
+      onEvent({ type: 'start', at: now - above })
+    } else if (speaking && below >= o.releaseMs) {
+      speaking = false
+      onEvent({ type: 'end', at: now - below })
+    }
+
+    // floor drops fast and rises slowly, and only learns from non-speech frames, otherwise a long
+    // monologue gradually becomes the new "silence". the tiny leak while speaking is so a fan
+    // switching on mid-sentence doesn't mean "speaking" forever
+    if (db < floor) floor += (db - floor) * 0.3
+    else if (!speaking) floor += (db - floor) * 0.01
+    else floor += (db - floor) * 0.0005
+
+    onFrame?.({ db, floor, threshold, speaking })
   }
-  loop()
+  raf = requestAnimationFrame(loop)
 
   return { stop: () => cancelAnimationFrame(raf) }
 }
