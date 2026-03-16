@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { openMic, type Mic } from './audio/mic.ts'
 import { startVad, type VadHandle } from './audio/vad.ts'
 import { recognitionSupported, startRecognition, type RecognitionHandle } from './speech/recognition.ts'
-import { Log, type Msg } from './components/Log.tsx'
+import { Transcript, type Msg } from './components/Transcript.tsx'
+import { Metrics } from './components/Metrics.tsx'
+import { turnStats, type TurnStats, type TurnTiming } from './lib/metrics.ts'
 import { connect, type AgentSocket, type ConnState, type ServerMsg } from './lib/socket.ts'
 import { createSentenceSplitter, type SentenceSplitter } from './lib/sentences.ts'
 import { createSpeaker, type Speaker } from './speech/tts.ts'
@@ -20,6 +22,7 @@ export default function App() {
   const [conn, setConn] = useState<ConnState>('connecting')
   const [talking, setTalking] = useState(false)
   const [model, setModel] = useState('')
+  const [turns, setTurns] = useState<TurnStats[]>([])
   const mic = useRef<Mic | null>(null)
   const vad = useRef<VadHandle | null>(null)
   const rec = useRef<RecognitionHandle | null>(null)
@@ -28,10 +31,24 @@ export default function App() {
   const splitter = useRef<SentenceSplitter | null>(null)
   // the reply currently being streamed and/or spoken. null = nothing to interrupt
   const reply = useRef<{ id: string; streaming: boolean } | null>(null)
+  const timings = useRef(new Map<string, TurnTiming>())
+  const lastSpeechEnd = useRef(0)
+
+  const mark = (id: string, patch: Partial<TurnTiming>) => {
+    const t = timings.current.get(id)
+    if (!t) return
+    Object.assign(t, patch)
+    const s = turnStats(t)
+    setTurns((ts) => (ts.some((x) => x.id === id) ? ts.map((x) => (x.id === id ? s : x)) : [...ts, s]))
+  }
 
   useEffect(() => {
     speaker.current = createSpeaker({
-      onStart: () => setTalking(true),
+      onStart: () => {
+        setTalking(true)
+        const id = reply.current?.id
+        if (id && timings.current.get(id)?.firstAudio == null) mark(id, { firstAudio: performance.now() })
+      },
       onIdle: () => {
         setTalking(false)
         if (reply.current && !reply.current.streaming) reply.current = null
@@ -53,10 +70,12 @@ export default function App() {
         case 'delta':
           // stale deltas after a barge-in, server hasn't noticed yet
           if (reply.current?.id !== m.id) break
+          if (timings.current.get(m.id)?.firstToken == null) mark(m.id, { firstToken: performance.now() })
           setMessages((ms) => ms.map((x) => (x.id === 'a-' + m.id ? { ...x, text: x.text + m.text } : x)))
           if (splitter.current) speak(splitter.current.push(m.text))
           break
         case 'done':
+          if (m.ttftMs != null) mark(m.id, { serverTtft: m.ttftMs })
           if (reply.current?.id !== m.id) break
           if (splitter.current) speak(splitter.current.flush())
           splitter.current = null
@@ -83,6 +102,7 @@ export default function App() {
     const heard = speaker.current?.spoken() ?? ''
     speaker.current?.stop()
     console.log('[barge-in]', r.id, JSON.stringify(heard))
+    mark(r.id, { interrupted: true })
     sock.current?.send({ type: 'cancel', id: r.id, heard })
     setMessages((ms) => ms.map((x) => (x.id === 'a-' + r.id ? { ...x, interrupted: true } : x)))
   }
@@ -90,8 +110,13 @@ export default function App() {
   const say = (text: string) => {
     bargeIn()
     const id = uid()
+    const now = performance.now()
+    // only trust the VAD timestamp if it's recent, otherwise it belongs to something else
+    const speechEnd = now - lastSpeechEnd.current < 5000 ? lastSpeechEnd.current : undefined
+    timings.current.set(id, { id, speechEnd, finalText: now })
     setMessages((ms) => [...ms, { id, role: 'user', text }])
     sock.current?.send({ type: 'user', id, text })
+    mark(id, { sent: performance.now() })
   }
 
   useEffect(() => {
@@ -107,6 +132,7 @@ export default function App() {
           (s) => {
             setSpeaking(s)
             if (s) bargeIn()
+            else lastSpeechEnd.current = performance.now()
           },
           setDb,
         )
@@ -155,7 +181,8 @@ export default function App() {
       <code>
         {db.toFixed(1)} dB {speaking && '· speech'} {talking && '· talking'}
       </code>
-      <Log messages={messages} interim={interim} />
+      <Metrics turns={turns} />
+      <Transcript messages={messages} interim={interim} />
     </main>
   )
 }

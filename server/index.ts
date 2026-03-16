@@ -50,10 +50,13 @@ wss.on('connection', (ws, req) => {
                 .map(({ role, content }) => ({ role, content })),
         ]
         let text = ''
+        const t0 = performance.now()
+        let ttft: number | undefined
         send(ws, { type: 'start', id: turn.id })
         try {
             for await (const chunk of provider.stream(messages, turn.ctrl.signal)) {
                 if (turn.ctrl.signal.aborted) break
+                ttft ??= performance.now() - t0
                 text += chunk
                 send(ws, { type: 'delta', id: turn.id, text: chunk })
             }
@@ -64,7 +67,12 @@ wss.on('connection', (ws, req) => {
             }
         }
         turn.entry.content = turn.heard !== undefined ? interrupted(turn.heard) : text
-        send(ws, { type: 'done', id: turn.id, interrupted: turn.ctrl.signal.aborted })
+        send(ws, {
+            type: 'done',
+            id: turn.id,
+            interrupted: turn.ctrl.signal.aborted,
+            ttftMs: ttft === undefined ? undefined : Math.round(ttft),
+        })
     }
 
     ws.on('message', (raw) => {

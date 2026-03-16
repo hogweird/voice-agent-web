@@ -35,7 +35,7 @@ button {
   color: #e66;
 }
 
-.log {
+.transcript {
   margin-top: 20px;
   height: 60vh;
   overflow-y: auto;
@@ -85,4 +85,26 @@ button {
   font-size: 12px;
   font-weight: normal;
   color: #777;
+}
+
+.metrics {
+  margin-top: 16px;
+  border-collapse: collapse;
+  font: 12px ui-monospace, monospace;
+  color: #aaa;
+}
+
+.metrics th,
+.metrics td {
+  padding: 2px 10px 2px 0;
+  text-align: right;
+}
+
+.metrics tr.cut td {
+  color: #a66;
+}
+
+.metrics tr.median td {
+  border-top: 1px solid #333;
+  color: #ddd;
 }

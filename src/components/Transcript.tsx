@@ -7,7 +7,7 @@ export interface Msg {
   interrupted?: boolean
 }
 
-export function Log({ messages, interim }: { messages: Msg[]; interim: string }) {
+export function Transcript({ messages, interim }: { messages: Msg[]; interim: string }) {
   const end = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -15,7 +15,7 @@ export function Log({ messages, interim }: { messages: Msg[]; interim: string })
   }, [messages, interim])
 
   return (
-    <div className="log">
+    <div className="transcript">
       {messages.map((m) => (
         <div key={m.id} className={`msg ${m.role}`}>
           <span className="who">{m.role === 'user' ? 'you' : 'bot'}</span>
