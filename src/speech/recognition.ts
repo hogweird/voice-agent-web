@@ -20,6 +20,7 @@ export function startRecognition(lang: string, h: RecognitionHandlers): Recognit
   rec.lang = lang
   rec.continuous = true
   rec.interimResults = true
+  let stopped = false
 
   rec.onresult = (e) => {
     let interim = ''
@@ -37,9 +38,26 @@ export function startRecognition(lang: string, h: RecognitionHandlers): Recognit
   rec.onerror = (e) => {
     // no-speech fires every few seconds of silence, not interesting
     if (e.error === 'no-speech' || e.error === 'aborted') return
+    // permission denied: restarting would just loop on the same error
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') stopped = true
     h.onError?.(e.error)
+  }
+  // continuous=true is more of a suggestion. chrome ends the session after some seconds of silence
+  // (or a network hiccup, or whenever it feels like it) and just goes quiet. restart it.
+  rec.onend = () => {
+    if (stopped) return
+    try {
+      rec.start()
+    } catch (err) {
+      console.warn('recognition restart failed', err)
+    }
   }
   rec.start()
 
-  return { stop: () => rec.stop() }
+  return {
+    stop() {
+      stopped = true
+      rec.stop()
+    },
+  }
 }
