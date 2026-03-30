@@ -6,6 +6,7 @@ export interface VadOptions {
   attackMs: number // continuous energy needed before it's speech. kills clicks and keyboard
   releaseMs: number // hangover: words have gaps, stay "speaking" this long after energy drops
   calibrateMs: number // learn the floor for a bit before reporting anything
+  frameMs: number
 }
 
 export const defaultVadOptions: VadOptions = {
@@ -14,6 +15,7 @@ export const defaultVadOptions: VadOptions = {
   attackMs: 90,
   releaseMs: 500,
   calibrateMs: 600,
+  frameMs: 20,
 }
 
 export interface VadEvent {
@@ -47,12 +49,15 @@ export function startVad(
   let speaking = false
   let above = 0 // ms of continuous energy over the threshold
   let below = 0 // ms under it
-  let raf = 0
 
-  const loop = () => {
-    raf = requestAnimationFrame(loop)
+  // this used to run on requestAnimationFrame, which simply stops in a background tab -> the VAD
+  // went deaf the moment you switched tabs. timers keep going (throttled, but a tab holding the mic
+  // seems to be spared the worst of it).
+  // TODO: AudioWorklet is the proper fix, no main thread involved at all
+  const tick = () => {
     const now = performance.now()
-    const dt = now - last
+    // clamp: after a throttled stretch one frame shouldn't count as a whole second of speech
+    const dt = Math.min(now - last, 100)
     last = now
 
     analyser.getFloatTimeDomainData(buf)
@@ -94,7 +99,7 @@ export function startVad(
 
     onFrame?.({ db, floor, threshold, speaking })
   }
-  raf = requestAnimationFrame(loop)
+  const timer = setInterval(tick, o.frameMs)
 
-  return { stop: () => cancelAnimationFrame(raf) }
+  return { stop: () => clearInterval(timer) }
 }
