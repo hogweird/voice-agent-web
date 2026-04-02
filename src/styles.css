@@ -143,3 +143,18 @@ button {
   border-top: 1px solid #333;
   color: #ddd;
 }
+
+.typebox {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.typebox input {
+  flex: 1;
+  font: inherit;
+  padding: 6px 8px;
+  background: #1a1a1a;
+  color: inherit;
+  border: 1px solid #333;
+}

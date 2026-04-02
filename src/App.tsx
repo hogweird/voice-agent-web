@@ -24,6 +24,7 @@ export default function App() {
   const [talking, setTalking] = useState(false)
   const [model, setModel] = useState('')
   const [turns, setTurns] = useState<TurnStats[]>([])
+  const [draft, setDraft] = useState('')
   const mic = useRef<Mic | null>(null)
   const vad = useRef<VadHandle | null>(null)
   const rec = useRef<RecognitionHandle | null>(null)
@@ -108,12 +109,12 @@ export default function App() {
     setMessages((ms) => ms.map((x) => (x.id === 'a-' + r.id ? { ...x, interrupted: true } : x)))
   }
 
-  const say = (text: string) => {
+  const say = (text: string, typed = false) => {
     bargeIn()
     const id = uid()
     const now = performance.now()
     // only trust the VAD timestamp if it's recent, otherwise it belongs to something else
-    const speechEnd = now - lastSpeechEnd.current < 5000 ? lastSpeechEnd.current : undefined
+    const speechEnd = !typed && now - lastSpeechEnd.current < 5000 ? lastSpeechEnd.current : undefined
     timings.current.set(id, { id, speechEnd, finalText: now })
     setMessages((ms) => [...ms, { id, role: 'user', text }])
     sock.current?.send({ type: 'user', id, text })
@@ -147,7 +148,7 @@ export default function App() {
             onError: setErr,
           })
         } else {
-          setErr('no SpeechRecognition in this browser (try chrome)')
+          setErr('no SpeechRecognition in this browser. VAD + barge-in still work, type below')
         }
       })
       .catch((e) => {
@@ -181,6 +182,29 @@ export default function App() {
       </div>
       <Metrics turns={turns} />
       <Transcript messages={messages} interim={interim} />
+      <form
+        className="typebox"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!draft.trim()) return
+          say(draft.trim(), true)
+          setDraft('')
+        }}
+      >
+        <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="or type here" />
+        <button type="submit">send</button>
+        <button
+          type="button"
+          onClick={() => {
+            bargeIn()
+            setMessages([])
+            setTurns([])
+            sock.current?.send({ type: 'reset' })
+          }}
+        >
+          clear
+        </button>
+      </form>
     </main>
   )
 }

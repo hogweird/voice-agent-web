@@ -8,6 +8,7 @@ export type ServerMsg =
 export type ClientMsg =
   | { type: 'user'; id: string; text: string }
   | { type: 'cancel'; id: string; heard: string }
+  | { type: 'reset' }
 
 export type ConnState = 'connecting' | 'open' | 'closed'
 
