@@ -10,6 +10,11 @@ import { connect, type AgentSocket, type ConnState, type ServerMsg } from './lib
 import { createSentenceSplitter, type SentenceSplitter } from './lib/sentences.ts'
 import { createSpeaker, type Speaker } from './speech/tts.ts'
 
+// while the bot talks, the user has to be this much louder than the room to count. with laptop
+// speakers + echo cancellation ~10dB keeps it from barging in on itself and you can still
+// interrupt by actually talking. headphones: set to 0
+const BARGE_IN_BOOST_DB = 10
+
 let nextId = 0
 const uid = () => `${Date.now().toString(36)}-${nextId++}`
 
@@ -48,11 +53,13 @@ export default function App() {
     speaker.current = createSpeaker({
       onStart: () => {
         setTalking(true)
+        vad.current?.setBoost(BARGE_IN_BOOST_DB)
         const id = reply.current?.id
         if (id && timings.current.get(id)?.firstAudio == null) mark(id, { firstAudio: performance.now() })
       },
       onIdle: () => {
         setTalking(false)
+        vad.current?.setBoost(0)
         if (reply.current && !reply.current.streaming) reply.current = null
       },
     })
@@ -141,6 +148,8 @@ export default function App() {
         if (recognitionSupported()) {
           rec.current = startRecognition('en-US', {
             onInterim: setInterim,
+            // FIXME: without headphones recognition happily transcribes the bot itself and sends it
+            // back as a question. the VAD boost doesn't help here, chrome does its own capture
             onFinal: (t) => {
               setInterim('')
               say(t)

@@ -32,6 +32,8 @@ export interface VadFrame {
 
 export interface VadHandle {
   stop(): void
+  // extra dB on top of the threshold, e.g. while our own TTS is coming out of the speakers
+  setBoost(db: number): void
 }
 
 export function startVad(
@@ -49,6 +51,7 @@ export function startVad(
   let speaking = false
   let above = 0 // ms of continuous energy over the threshold
   let below = 0 // ms under it
+  let boost = 0
 
   // this used to run on requestAnimationFrame, which simply stops in a background tab -> the VAD
   // went deaf the moment you switched tabs. timers keep going (throttled, but a tab holding the mic
@@ -73,7 +76,7 @@ export function startVad(
     // const zcr = zeroCrossings(buf) / buf.length
     // const voiced = zcr < 0.25
 
-    const threshold = Math.max(o.minDb, floor + o.marginDb)
+    const threshold = Math.max(o.minDb, floor + o.marginDb) + boost
     if (db > threshold) {
       above += dt
       below = 0
@@ -94,12 +97,17 @@ export function startVad(
     // monologue gradually becomes the new "silence". the tiny leak while speaking is so a fan
     // switching on mid-sentence doesn't mean "speaking" forever
     if (db < floor) floor += (db - floor) * 0.3
-    else if (!speaking) floor += (db - floor) * 0.01
+    else if (!speaking && !boost) floor += (db - floor) * 0.01
     else floor += (db - floor) * 0.0005
 
     onFrame?.({ db, floor, threshold, speaking })
   }
   const timer = setInterval(tick, o.frameMs)
 
-  return { stop: () => clearInterval(timer) }
+  return {
+    stop: () => clearInterval(timer),
+    setBoost(db) {
+      boost = db
+    },
+  }
 }
