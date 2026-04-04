@@ -44,20 +44,15 @@ export default function App() {
     setTurns((ts) => (ts.some((x) => x.id === id) ? ts.map((x) => (x.id === id ? s : x)) : [...ts, s]))
   }
 
-  // the bot hears itself through the speakers and barges in on its own reply. mute the mic while it talks
-  const muteMic = (muted: boolean) => mic.current?.stream.getAudioTracks().forEach((t) => (t.enabled = !muted))
-
   useEffect(() => {
     speaker.current = createSpeaker({
       onStart: () => {
         setTalking(true)
-        muteMic(true)
         const id = reply.current?.id
         if (id && timings.current.get(id)?.firstAudio == null) mark(id, { firstAudio: performance.now() })
       },
       onIdle: () => {
         setTalking(false)
-        muteMic(false)
         if (reply.current && !reply.current.streaming) reply.current = null
       },
     })
