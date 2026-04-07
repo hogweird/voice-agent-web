@@ -110,7 +110,6 @@ export default function App() {
     splitter.current = null
     const heard = speaker.current?.spoken() ?? ''
     speaker.current?.stop()
-    console.log('[barge-in]', r.id, JSON.stringify(heard))
     mark(r.id, { interrupted: true })
     sock.current?.send({ type: 'cancel', id: r.id, heard })
     setMessages((ms) => ms.map((x) => (x.id === 'a-' + r.id ? { ...x, interrupted: true } : x)))
@@ -208,6 +207,7 @@ export default function App() {
             bargeIn()
             setMessages([])
             setTurns([])
+            timings.current.clear()
             sock.current?.send({ type: 'reset' })
           }}
         >

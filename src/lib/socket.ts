@@ -38,7 +38,6 @@ export function connect(onMessage: (m: ServerMsg) => void, onState: (s: ConnStat
       for (const m of queue.splice(0)) sock.send(m)
     }
     sock.onmessage = (e) => {
-      console.debug('ws <-', e.data)
       try {
         onMessage(JSON.parse(e.data))
       } catch (err) {
